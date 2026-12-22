@@ -34,9 +34,8 @@ jobs:
         run: npm ci
 
       - name: Run Playwright API Tests
-        run: |
-          npm test
-          echo "STATUS=PASSED" >> $GITHUB_ENV
+        id: tests
+        run: npm test
 
       - name: Upload Test Report
         uses: actions/upload-artifact@v4
@@ -47,14 +46,21 @@ jobs:
           retention-days: 7
 
       - name: Update Activity Log
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
         run: |
           mkdir -p .github/logs
           NOW=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
-          echo "- **Execução:** $NOW | **Status:** ✅ ${{ env.STATUS || 'PASSED' }} | **Módulo:** Playwright API & Contracts" >> .github/logs/daily-runs.md
+          if [ "$TEST_OUTCOME" = "success" ]; then
+            STATUS="✅ PASSED"
+          else
+            STATUS="❌ FAILED ($TEST_OUTCOME)"
+          fi
+          echo "- **Execução:** $NOW | **Status:** $STATUS | **Módulo:** Playwright API & Contracts" >> .github/logs/daily-runs.md
 
       - name: Commit and Push Activity
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           git config --global user.name "QA-VictorValente"
           git config --global user.email "victorvalente456@gmail.com"
@@ -63,5 +69,6 @@ jobs:
             echo "Nenhuma alteração a commitar."
           else
             git commit --author="QA-VictorValente <victorvalente456@gmail.com>" -m "chore(ci): scheduled regression run [$(date -u +'%Y-%m-%d %H:%M UTC')]"
+            git pull --rebase origin ${{ github.ref_name }}
             git push origin HEAD:${{ github.ref }}
           fi
